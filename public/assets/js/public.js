@@ -317,53 +317,16 @@ document.addEventListener("DOMContentLoaded", function (event) {
                     }
                     /* New WC version condition end */
 
-                    /* Recognise product type and Product price  : start */
-                    var productType = document.querySelector('input[name="ofwc_hidden_price_type"]').value;
-                    var priceField = document.querySelector('.summary .price');
-                    var priceBlockField = document.querySelector('.wp-block-woocommerce-product-price .wc-block-components-product-price');
-                    if (productType === 'variable') {
-                        if (parseInt(offerVariationId, 10) <= 0) {
-                            alert(offers_for_woocommerce_js_params.i18n_make_a_selection_text);
-                            return false;
-                        }
-
-                        var variationPriceElement = document.querySelector('.woocommerce-variation-price .amount');
-                        var variationPrice = variationPriceElement ? variationPriceElement.textContent.replace(/ /g, '') : '';
-                        if (variationPrice === '') {
-                            var fallbackPriceElement = document.querySelector('.summary .price .woocommerce-Price-amount');
-                            offerProductPrice = fallbackPriceElement ? fallbackPriceElement.textContent : '';
-                        } else {
-                            offerProductPrice = variationPrice;
-                        }
-                    } else if (productType === 'simple') {
-                        if( undefined !== priceField && null !== priceField ) {
-                            offerProductPrice = priceField.querySelector('.amount').textContent;
-                        } else if( undefined !== priceBlockField  && null !== priceBlockField) {
-                            offerProductPrice = priceBlockField.querySelector('.amount').textContent;
-                        }
-                    } else if (productType === 'sale_product') {
-                        if( undefined !== priceField && null !== priceField) {
-                            offerProductPrice = priceField.querySelector('ins').textContent;
-                        } else if( undefined !== priceBlockField && null !== priceBlockField ) {
-                            offerProductPrice = priceBlockField.querySelector('ins').textContent;
-                        }
-                    } else if (productType === 'grouped') {
-                        if( undefined !== priceField && null !== priceField ) {
-                            offerProductPrice = priceField.querySelector('.amount').textContent;
-                        } else if( undefined !== priceBlockField && null !== priceBlockField) {
-                            offerProductPrice = priceBlockField.querySelector('.amount').textContent;
-                        }
-                    } else if (productType === 'external') {
-                        if( undefined !== priceField && null !== priceField ) {
-                            offerProductPrice = priceField.querySelector('.amount').textContent;
-                        } else if( undefined !== priceBlockField && null !== priceBlockField ) {
-                            offerProductPrice = priceBlockField.querySelector('.amount').textContent;
-                        }
-                    } else {
-                        offerProductPrice = '';
+                    /*
+                     * Product price is resolved server-side from the product / variation ID,
+                     * so it is not scraped from the page here (theme markup, related products
+                     * and badges made that unreliable). Only the add-ons total is sent below.
+                     */
+                    /* Same variable-product flag as the Make Offer button check (not affected by sale status). */
+                    if (offers_for_woocommerce_js_params.is_product_type_variable === 'true' && !(parseInt(offerVariationId, 10) > 0)) {
+                        alert(offers_for_woocommerce_js_params.i18n_make_a_selection_text);
+                        return false;
                     }
-
-                    /* End */
 
                     var join_our_mailing_list = "no";
 
@@ -492,11 +455,15 @@ document.addEventListener("DOMContentLoaded", function (event) {
 
                         });
                         if (product_addon_array_js.length > 0) {
-                            var updatedPrice = jQuery(".product-addon-totals .amount").last().text();
+                            var addonTotals = jQuery(".product-addon-totals").last();
+                            var updatedPrice = addonTotals.find(".amount").last().text();
                             if (updatedPrice !== '') {
                                 offerProductPrice = updatedPrice;
                             }
                             post_data_array.push({name: 'offer_product_price', value: offerProductPrice});
+                            /* The add-ons subtotal is for the add-to-cart quantity, not the offer quantity; send it so the server can get the unit price. */
+                            var addonCartQty = parseInt(addonTotals.closest('form.cart').find('input.qty').first().val(), 10);
+                            post_data_array.push({name: 'offer_addon_cart_qty', value: addonCartQty > 0 ? addonCartQty : 1});
                         }
 
                         var data = {

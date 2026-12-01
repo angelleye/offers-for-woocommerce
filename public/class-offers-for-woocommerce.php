@@ -1277,10 +1277,10 @@ class Angelleye_Offers_For_Woocommerce {
     /**
      * Check the minimum offer price.
      *
-     * @param int $product_id     Get the product_id.
-     * @param float   $product_price  Get the product price.
-     * @param float   $offer_total    Get the offer total.
-     * @param int $offer_quantity get the offer quantity.
+     * @param int   $product_id     Get the product_id.
+     * @param float $product_price  Unit price as a number (see ofwc_get_offer_product_price()).
+     * @param float $offer_total    Get the offer total.
+     * @param int   $offer_quantity get the offer quantity.
      *
      * @since 0.1.0
      *
@@ -1288,7 +1288,9 @@ class Angelleye_Offers_For_Woocommerce {
      */
     public function ofwc_minimum_offer($product_id, $product_price, $offer_total, $offer_quantity) {
 
-        if (empty($product_price) || empty($product_id)) {
+        $product_price = (float) $product_price;
+
+        if ($product_price <= 0 || empty($product_id)) {
             return 3;
         } else {
             $ofwc_minimum_offer_price = get_post_meta($product_id, 'ofwc_minimum_offer_price', true);
@@ -1304,7 +1306,6 @@ class Angelleye_Offers_For_Woocommerce {
 
             } elseif ($ofwc_minimum_offer_price_type === 'percentage') {
 
-                $product_price = substr($product_price, 1);
                 $offer_multi_price = ($product_price * $offer_quantity);
                 $total = (($ofwc_minimum_offer_price / 100) * $offer_multi_price);
                 $mop_after_percentage = ($offer_multi_price - $total);
@@ -1324,6 +1325,43 @@ class Angelleye_Offers_For_Woocommerce {
                 return 2;
             }
         }
+    }
+
+    /**
+     * Resolve the unit price used for offer validation.
+     *
+     * The price comes from the product / variation itself (sale-aware, honours tax display),
+     * never from page markup. A posted price is only considered for Product Add-Ons, where
+     * the total depends on the customer's selections; since add-ons can only raise the price,
+     * the higher of the two is used so a posted value can never lower the minimum.
+     *
+     * @param int    $product_id   Product ID.
+     * @param int    $variation_id Variation ID, if any.
+     * @param string $posted_price Formatted price posted by the form.
+     * @param int    $posted_qty   Add-to-cart quantity the posted add-ons subtotal was calculated for.
+     *
+     * @return float
+     */
+    public function ofwc_get_offer_product_price($product_id, $variation_id = 0, $posted_price = '', $posted_qty = 1) {
+        $product = wc_get_product(absint($variation_id) > 0 ? absint($variation_id) : absint($product_id));
+        if (!$product) {
+            return 0.0;
+        }
+
+        $price = (float) wc_get_price_to_display($product);
+
+        if ('' !== $posted_price && null !== $posted_price) {
+            $posted = wp_strip_all_tags(html_entity_decode((string) $posted_price));
+            $posted = Angelleye_Offers_For_Woocommerce_Admin::ofwc_format_localized_price($posted);
+            $posted = (float) preg_replace('/[^0-9.]/', '', $posted);
+            $posted_qty = max(1, absint($posted_qty));
+            $posted = $posted / $posted_qty;
+            if ($posted > $price) {
+                $price = $posted;
+            }
+        }
+
+        return (float) apply_filters('ofwc_offer_product_price', $price, $product, $posted_price);
     }
 
     /**
@@ -1482,6 +1520,13 @@ class Angelleye_Offers_For_Woocommerce {
                 return $this->ofwc_fail_offer_submission(__('Error - Product Not Found; See shop manager for assistance', 'offers-for-woocommerce'));
             }
 
+            /**
+             * Resolve the product price server-side (the posted value is only trusted for the add-ons total)
+             * and keep storing it as formatted text, as before, for offer meta and integrations.
+             */
+            $offer_product_price_raw = $this->ofwc_get_offer_product_price($formData['orig_offer_product_id'], $formData['orig_offer_variation_id'], $formData['offer_product_price'], isset($post['offer_addon_cart_qty']) ? absint($post['offer_addon_cart_qty']) : 1);
+            $formData['offer_product_price'] = $offer_product_price_raw > 0 ? html_entity_decode(wp_strip_all_tags(wc_price($offer_product_price_raw)), ENT_QUOTES, 'UTF-8') : '';
+
             if ('yes' !== $offer_product->get_meta('offers_for_woocommerce_enabled', true)) {
                 return $this->ofwc_fail_offer_submission(__('Offers are disabled for this product.', 'offers-for-woocommerce'));
             }
@@ -1631,7 +1676,7 @@ class Angelleye_Offers_For_Woocommerce {
              */
             $ofwc_minimum_offer_price_enabled = get_post_meta($formData['orig_offer_product_id'], 'ofwc_minimum_offer_price_enabled', true);
             if (!empty($ofwc_minimum_offer_price_enabled) && $ofwc_minimum_offer_price_enabled === 'yes') {
-                $return = $this->ofwc_minimum_offer($formData['orig_offer_product_id'], $formData['offer_product_price'], $formData['offer_total'], $formData['orig_offer_quantity']);
+                $return = $this->ofwc_minimum_offer($formData['orig_offer_product_id'], $offer_product_price_raw, $formData['offer_total'], $formData['orig_offer_quantity']);
                 $symbol = get_woocommerce_currency_symbol();
                 if (is_array($return) && $return['status'] === 'failed' && $return['type'] === 'price') {
                     return $this->ofwc_fail_offer_submission(__('Minimum Offer price is ' . $symbol . $return['minimum_offer_price'], 'offers-for-woocommerce'));
